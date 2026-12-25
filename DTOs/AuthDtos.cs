@@ -12,6 +12,8 @@ public class RegisterRequest
 
     [Required, MinLength(6)]
     public string Password { get; set; } = string.Empty;
+    [Required]
+    public string level_user { get; set; } = string.Empty;
 }
 
 public class LoginRequest

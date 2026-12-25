@@ -33,22 +33,20 @@ public class UsersController : ControllerBase
         return Ok(users);
     }
 
-    [HttpPatch("{id:long}/role")]
-    public async Task<IActionResult> UpdateUserRole(long id, [FromBody] UpdateUserLevelRequest request)
+    [HttpPatch("{id:long}/password")]
+    public async Task<IActionResult> UpdateUserPassword(long id, [FromBody] ResetPasswordRequest request)
     {
-        if(request.LevelUser != "Admin" && request.LevelUser != "User")
-        {
-            return BadRequest(new { message = "Invalid role. Allowed values are 'Admin' or 'User'." });
-        }
+       
         var user = await _db.Users.FindAsync(id);
         if (user == null)
         {
             return NotFound(new { message = "User not found." });
         }
-        user.LevelUser = request.LevelUser;
+        // Update the user's password
+        user.Password = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(new { message = "User role updated successfully." });
+        return Ok(new { message = "User password updated successfully." });
     }
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> DeleteUser(long id)
@@ -70,11 +68,13 @@ public class UsersController : ControllerBase
         {
             return BadRequest(new { message = "Email already exists." });
         }
+        var levelUser = request.level_user.ToLower() == "admin" ? "admin" : "user";
         var user = new User
         {
             Name = request.Name,
             Email = request.Email,
             Password = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            LevelUser = levelUser,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };

@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MySimpleApi.Data;
 using MySimpleApi.DTOs;
+using System.IdentityModel.Tokens.Jwt;
 
 using MySimpleApi.Services;
+using MySimpleApi.Models;
 
 namespace MySimpleApi.Controllers;
 [ApiController]
@@ -55,7 +57,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Me()
     {
         var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdStr, out var userId))
+        if (!long.TryParse(userIdStr, out var userId))
         {
             return Unauthorized(new { message = "Invalid token." });
         }
@@ -68,5 +70,59 @@ public class AuthController : ControllerBase
             Email = user.Email,
             LevelUser = user.LevelUser
         });
+    }
+    // Ganti password sendiri: PATCH /api/auth/change-password
+    [Authorize]
+    [HttpPatch("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] UpdateUserPasswordRequest request)
+    {
+        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!long.TryParse(userIdStr, out var userId))
+            return Unauthorized();
+
+        var user = await _db.Users.FindAsync(userId);
+        if (user == null)
+            return NotFound(new { message = "User not found." });
+
+        // Normalisasi prefix $2y$ dari Laravel agar kompatibel dengan BCrypt.Net
+        var normalizedHash = user.Password.StartsWith("$2y$")
+            ? "$2a$" + user.Password[4..]
+            : user.Password;
+
+        if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, normalizedHash))
+            return BadRequest(new { message = "Current password is incorrect." });
+
+        user.Password = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        user.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Password updated successfully." });
+    }
+    // Logout: POST /api/auth/logout
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        var jti = User.FindFirstValue(JwtRegisteredClaimNames.Jti);
+        var expStr = User.FindFirstValue(JwtRegisteredClaimNames.Exp);
+
+        if (string.IsNullOrEmpty(jti) || !long.TryParse(expStr, out var expUnix))
+            return BadRequest(new { message = "Token tidak valid." });
+
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expUnix).UtcDateTime;
+
+        var alreadyRevoked = await _db.RevokedTokens.AnyAsync(t => t.Jti == jti);
+        if (!alreadyRevoked)
+        {
+          
+            _db.RevokedTokens.Add(new RevokedToken
+            {
+                Jti = jti,
+                ExpiresAt = expiresAt
+            });
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(new { message = "Logout successfully." });
     }
 }

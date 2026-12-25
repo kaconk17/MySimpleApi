@@ -33,6 +33,26 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidAudience = builder.Configuration["Jwt:Audience"],
         IssuerSigningKey = jwtKey,
     };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var jti = context.Principal?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Jti)?.Value;
+           if (string.IsNullOrEmpty(jti))
+            {
+                context.Fail("Token not valid.");
+                return;
+            }
+
+            var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var isRevoked = await dbContext.RevokedTokens.AnyAsync(rt => rt.Jti == jti);
+            if (isRevoked)
+            {
+                context.Fail("Token has been revoked.");
+                return;
+            }
+        }
+    };
 });
 
 builder.Services.AddAuthorization();
